@@ -1,0 +1,5 @@
+# for build.ps1
+pefile
+capstone
+# for the pictures in tests\hidden_run.py
+pillow

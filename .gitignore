@@ -1,0 +1,17 @@
+# Everything that comes from the game or is made from it stays on your own computer.
+/build/
+/original/*
+!/original/README.md
+/disc/*
+!/disc/README.md
+/game/*
+!/game/*.cmd
+!/game/*.ps1
+!/game/Hype_recomp.ini
+*.exe
+*.dll
+*.iso
+*.zip
+
+/recomp/modern/target/
+__pycache__/

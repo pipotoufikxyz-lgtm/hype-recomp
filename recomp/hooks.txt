@@ -1,0 +1,25 @@
+# Functions of the original program that hype_modern.dll may take over.
+44a1e0  game frame: logic, then draw the world
+44a670  end of game frame: draw the interface
+428200  draw the interface
+476180  show the finished picture
+485400  set up a camera for a viewport
+493480  project a list of points
+4935b0  project one point
+501ce0  read a game timer
+43dbd0  update the 3D camera from the game's camera object
+4a5ad0  read input devices
+40c1f0  HUD panels
+421c90  full-screen fade
+421e60  cinema bars
+421fc0  scripted pictures
+44ea80  crosshair
+41e020  pickup icons
+4265a0  floating numbers
+4469d0  script menus
+47abb0  draw an interface image
+47a9c0  draw a small image over the 3D picture
+494790  set the borders images are cut off at
+446890  draw one group of a script menu
+47af10  draw a letter
+406980  play a movie
