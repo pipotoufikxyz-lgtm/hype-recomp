@@ -38,13 +38,13 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ("/fonts/manrope-latin-ext.woff2", "font/woff2", include_bytes!("../ui/fonts/manrope-latin-ext.woff2")),
 ];
 
-enum Msg { Command(String), Over(bool), Dropped(PathBuf), Changed, Probed(PathBuf, Result<Choice, String>), Started, Ended(Result<(), String>), Quit }
+enum Msg { Command(String), Over(bool), Dropped(PathBuf), Picked(bool, Option<PathBuf>), Changed, Probed(PathBuf, Result<Choice, String>), Started, Ended(Result<(), String>), Quit }
 #[derive(Clone)]
 struct Choice { path: PathBuf, title: String, detail: String, size: u64, drive: bool }
 
 struct App {
     home: PathBuf, choice: Option<Choice>, probing: bool, disc_error: String, movies: bool, shortcut: bool, patch: Option<PathBuf>,
-    job: Option<(Plan, Arc<Mutex<Progress>>, Arc<AtomicBool>)>, playing: bool, notice: String, leaving: bool, proxy: EventLoopProxy<Msg>,
+    job: Option<(Plan, Arc<Mutex<Progress>>, Arc<AtomicBool>)>, picking: bool, playing: bool, notice: String, leaving: bool, proxy: EventLoopProxy<Msg>,
 }
 
 fn main() {
@@ -95,7 +95,7 @@ fn main() {
         }
     };
 
-    let mut app = App { home: folder.unwrap_or_else(find_home), choice: None, probing: false, disc_error: String::new(), movies: true, shortcut: true, patch: None, job: None, playing: false, notice: String::new(), leaving: false, proxy };
+    let mut app = App { home: folder.unwrap_or_else(find_home), choice: None, probing: false, disc_error: String::new(), movies: true, shortcut: true, patch: None, job: None, picking: false, playing: false, notice: String::new(), leaving: false, proxy };
     app.tidy(); // after an installation that was cut short
     match start_disc.or_else(|| if game::installed(&app.home) { None } else { game::disc_drive() }) { Some(p) => app.probe(p), None => {} }
 
@@ -111,6 +111,7 @@ fn main() {
                 }
                 Msg::Over(on) => { let _ = view.evaluate_script(&format!("window.hype && hype.over({on})")); }
                 Msg::Dropped(p) => app.dropped(p),
+                Msg::Picked(folder, p) => { app.picking = false; if let Some(p) = p { if folder { app.moved(p) } else { app.dropped(p) } } }
                 Msg::Changed => app.finished(),
                 Msg::Probed(p, r) => app.probed(p, r),
                 Msg::Started => { app.playing = true; window.set_minimized(true); }
@@ -171,6 +172,20 @@ impl App {
         let x = self.proxy.clone();
         std::thread::spawn(move || { let r = look_at(&p); let _ = x.send_event(Msg::Probed(p, r)); });
     }
+    /// Asks for a file or folder on a thread of its own, one at a time. Programs that replace the window of Windows do not always block this one.
+    fn pick(&mut self, folder: bool, d: rfd::FileDialog) {
+        if self.picking { return; }
+        self.picking = true;
+        let x = self.proxy.clone();
+        std::thread::spawn(move || { let p = if folder { d.pick_folder() } else { d.pick_file() }; let _ = x.send_event(Msg::Picked(folder, p)); });
+    }
+    /// Another folder for the installation. Next to other files the game gets a folder of its own.
+    fn moved(&mut self, p: PathBuf) {
+        if self.busy() || self.playing { return; }
+        let empty = std::fs::read_dir(&p).map_or(true, |mut d| d.next().is_none());
+        let p = if empty || game::installed(&p) { p } else { p.join("Hype") };
+        if plain(&p) { self.home = p; self.notice.clear(); } else { self.notice = "The game cannot use this folder: its path has letters that a program from 1999 does not know.".into(); }
+    }
     fn dropped(&mut self, p: PathBuf) {
         if self.busy() || self.playing { return; }
         if self.waits_for_patch() { self.patch = Some(p); self.again(); } else { self.job = None; self.probe(p); }
@@ -206,21 +221,13 @@ impl App {
         let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
         match v["cmd"].as_str().unwrap_or("") {
             "pickDisc" => {
-                let d = rfd::FileDialog::new().set_parent(window).set_title("Choose the disc image of the game").add_filter("Disc images and archives", &["iso", "img", "bin", "zip"]);
-                let x = self.proxy.clone();
-                std::thread::spawn(move || if let Some(p) = d.pick_file() { let _ = x.send_event(Msg::Dropped(p)); });
+                self.pick(false, rfd::FileDialog::new().set_parent(window).set_title("Choose the disc image of the game").add_filter("Disc images and archives", &["iso", "img", "bin", "zip"]));
             }
             "useDrive" => match game::disc_drive() { Some(p) => self.probe(p), None => self.disc_error = "No drive with the game's disc was found.".into() },
             "clearDisc" => { self.choice = None; self.disc_error.clear(); }
-            "pickFolder" => if let Some(p) = rfd::FileDialog::new().set_parent(window).set_title("Where should the game be installed?").pick_folder() {
-                let empty = std::fs::read_dir(&p).map_or(true, |mut d| d.next().is_none());
-                let p = if empty || game::installed(&p) { p } else { p.join("Hype") };
-                if plain(&p) { self.home = p; self.notice.clear(); } else { self.notice = "The game cannot use this folder: its path has letters that a program from 1999 does not know.".into(); }
-            },
+            "pickFolder" => self.pick(true, rfd::FileDialog::new().set_parent(window).set_title("Where should the game be installed?")),
             "pickPatch" => {
-                let d = rfd::FileDialog::new().set_parent(window).set_title("Choose hype_patch.zip or MaiDFXvr_bleu.exe").add_filter("Game patch", &["zip", "exe"]);
-                let x = self.proxy.clone();
-                std::thread::spawn(move || if let Some(p) = d.pick_file() { let _ = x.send_event(Msg::Dropped(p)); });
+                self.pick(false, rfd::FileDialog::new().set_parent(window).set_title("Choose hype_patch.zip or MaiDFXvr_bleu.exe").add_filter("Game patch", &["zip", "exe"]));
             }
             "option" => { let on = v["on"].as_bool().unwrap_or(true); if text("key") == "movies" { self.movies = on } else { self.shortcut = on } }
             "install" => if self.choice.is_some() { self.start(self.plan()); },
