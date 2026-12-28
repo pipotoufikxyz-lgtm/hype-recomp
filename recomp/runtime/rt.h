@@ -2,6 +2,11 @@
 #include <windows.h>
 #include <math.h>
 #include <intrin.h>
+#ifdef __MINGW32__
+#include <cpuid.h>
+#undef __cpuidex
+#define __cpuidex(r, a, c) __cpuid_count(a, c, (r)[0], (r)[1], (r)[2], (r)[3])
+#endif
 #include <setjmp.h>
 #include <stdint.h>
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t u64;

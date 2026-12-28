@@ -1,6 +1,7 @@
 <# Builds the game program and hype_modern.dll into game\.
-   -RustOnly  builds only hype_modern.dll, after a change in recomp\modern. #>
-param([switch]$RustOnly)
+   -RustOnly  builds only hype_modern.dll, after a change in recomp\modern.
+   -Launcher  builds launcher\HypeLauncher.exe, which needs only Rust. It contains our own code and nothing of the game. #>
+param([switch]$RustOnly,[switch]$Launcher)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $MyInvocation.MyCommand.Path
 $orig=Join-Path $root 'original\MaiDFXvr_bleu.exe'
@@ -8,7 +9,10 @@ function Need($cmd,$what){ if(-not (Get-Command $cmd -ErrorAction SilentlyContin
 function Run($title,[scriptblock]$do){ Write-Host "== $title"; $old=$ErrorActionPreference; $ErrorActionPreference='Continue'; & $do 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -and $_ -ne 'System.Management.Automation.RemoteException' } | Write-Host; $code=$LASTEXITCODE; $ErrorActionPreference=$old; if($code){ throw "Stopped: $title" } }
 
 Need cargo 'Rust (cargo)'
-if(-not $RustOnly){
+# keeps the folder names of this computer out of the finished programs
+$crates=if($env:CARGO_HOME){$env:CARGO_HOME}else{Join-Path $env:USERPROFILE '.cargo'}
+function Cargo-Release($target){ cargo build --release --locked --config "target.$target.rustflags=['--remap-path-prefix=$crates=cargo','--remap-path-prefix=$root=hype-recomp']" }
+if(-not $RustOnly -and -not $Launcher){
   Need python 'Python'
   & python -c "import pefile, capstone"; if($LASTEXITCODE){ throw 'Python packages are missing. Run: python -m pip install -r requirements.txt' }
   if(-not (Test-Path $orig)){
@@ -26,7 +30,13 @@ if(-not $RustOnly){
   Copy-Item $orig (Join-Path $root 'game') -Force
 }
 Push-Location (Join-Path $root 'recomp\modern')
-try { Run 'Building hype_modern.dll' { cargo build --release --locked } } finally { Pop-Location }
+try { Run 'Building hype_modern.dll' { Cargo-Release 'i686-pc-windows-msvc' } } finally { Pop-Location }
 Copy-Item (Join-Path $root 'recomp\modern\target\i686-pc-windows-msvc\release\hype_modern.dll') (Join-Path $root 'game') -Force
+if($Launcher){
+  Push-Location (Join-Path $root 'launcher')
+  try { Run 'Building HypeLauncher.exe' { Cargo-Release 'x86_64-pc-windows-msvc' } } finally { Pop-Location }
+  Copy-Item (Join-Path $root 'launcher\target\x86_64-pc-windows-msvc\release\HypeLauncher.exe') (Join-Path $root 'launcher') -Force
+  Write-Host 'Done: launcher\HypeLauncher.exe'; return
+}
 Write-Host 'Done.'
 if(-not (Test-Path (Join-Path $root 'game\Languages\*\Gamedata'))){ Write-Host "Next: run 'game\Add language.cmd' with your disc or disc image." }

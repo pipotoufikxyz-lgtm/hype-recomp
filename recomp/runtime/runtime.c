@@ -13,6 +13,7 @@ const GUID IID_IAudioSessionManager2 = {0x77AA99A0,0x1BD6,0x484F,{0x8B,0xC7,0x2C
 const GUID IID_IAudioSessionControl2 = {0xBFB7FF88,0x7239,0x4FC9,{0x8F,0xA2,0x07,0xC9,0x50,0xBE,0x9C,0x6D}};
 const GUID IID_ISimpleAudioVolume = {0x87CE5498,0x68D6,0x44E5,{0x92,0x15,0x6D,0xA4,0x7E,0xF8,0x83,0xD8}};
 const GUID IID_IAudioMeterInformation = {0xC02216F6,0x8C67,0x4B5B,{0x9D,0x00,0xD0,0x08,0xE7,0x3E,0x00,0x64}};
+typedef struct { struct { HRESULT (WINAPI* QueryInterface)(void*, REFIID, void**); ULONG (WINAPI* AddRef)(void*); ULONG (WINAPI* Release)(void*); HRESULT (WINAPI* GetPeakValue)(void*, float*); }* lpVtbl; } METER; /* IAudioMeterInformation; not every SDK declares it for C */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stddef.h>
@@ -492,9 +493,9 @@ static DWORD WINAPI audio_watch(void* arg) { /* test mode only: measure this pro
             if (SUCCEEDED(IAudioSessionControl_QueryInterface(sc, &IID_IAudioSessionControl2, (void**)&c2))) {
                 IAudioSessionControl2_GetProcessId(c2, &pid);
                 if (pid == GetCurrentProcessId()) {
-                    IAudioMeterInformation* mi = 0; ISimpleAudioVolume* sv = 0;
+                    METER* mi = 0; ISimpleAudioVolume* sv = 0;
                     if (mute) { if (SUCCEEDED(IAudioSessionControl_QueryInterface(sc, &IID_ISimpleAudioVolume, (void**)&sv))) { ISimpleAudioVolume_SetMute(sv, TRUE, 0); ISimpleAudioVolume_Release(sv); } }
-                    else if (SUCCEEDED(IAudioSessionControl_QueryInterface(sc, &IID_IAudioMeterInformation, (void**)&mi))) { if (SUCCEEDED(IAudioMeterInformation_GetPeakValue(mi, &v))) { if (v > top) top = v; sum += v; cnt++; loud += v > 0.005f; } IAudioMeterInformation_Release(mi); }
+                    else if (SUCCEEDED(IAudioSessionControl_QueryInterface(sc, &IID_IAudioMeterInformation, (void**)&mi))) { if (SUCCEEDED(mi->lpVtbl->GetPeakValue(mi, &v))) { if (v > top) top = v; sum += v; cnt++; loud += v > 0.005f; } mi->lpVtbl->Release(mi); }
                 }
                 IAudioSessionControl2_Release(c2);
             }

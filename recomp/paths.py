@@ -8,8 +8,11 @@ os.makedirs(BUILD, exist_ok=True)
 
 # The addresses in functions.txt, hooks.txt and the Rust part belong to exactly this file.
 SHA256 = "ed105a423f6e1bcf0460aa8f7357e2bae3783ca8aadfff8ef8a13b93d967d97d"
-CFLAGS = ["--target=i686-pc-windows-msvc", "/nologo", "/c", "/O1", "/MT", "/arch:SSE2", "-w", "-fno-strict-aliasing", "-ffp-contract=off",
-          "/I" + HERE + r"\runtime", "/I" + BUILD]
+# A folder with llvm-mingw (https://github.com/mstorsjo/llvm-mingw) replaces LLVM and Visual Studio. The launcher uses it.
+MINGW = os.environ.get("LLVM_MINGW", "")
+CFLAGS = ["-w", "-fno-strict-aliasing", "-ffp-contract=off"] + (
+    ["--target=i686-w64-mingw32", "-c", "-Os", "-march=pentium4", "-mfpmath=sse", "-fms-extensions", "-fasm-blocks", "-fno-stack-protector", "-I" + HERE + r"\runtime", "-I" + BUILD] if MINGW else
+    ["--target=i686-pc-windows-msvc", "/nologo", "/c", "/O1", "/MT", "/arch:SSE2", "/I" + HERE + r"\runtime", "/I" + BUILD])
 
 
 @functools.lru_cache(None)
@@ -34,6 +37,7 @@ def visual_studio():
 @functools.lru_cache(None)
 def msvc():
     """The environment for 32-bit programs, so that the headers and libraries are found."""
+    if MINGW: return dict(os.environ, PATH=MINGW + r"\bin;" + os.environ["PATH"])
     r = subprocess.run('"%s" x86 >nul && set' % (visual_studio() + r"\VC\Auxiliary\Build\vcvarsall.bat"), shell=True, capture_output=True, text=True)
     env = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
     if "LIB" not in {k.upper() for k in env}: sys.exit("vcvarsall.bat failed: " + r.stderr.strip())
@@ -43,12 +47,18 @@ def msvc():
 @functools.lru_cache(None)
 def llvm(tool):
     """clang, clang-cl or lld-link: from LLVM_BIN, the usual folder, PATH, or the copy inside Visual Studio."""
+    if MINGW: return MINGW + r"\bin\%s.exe" % {"clang-cl": "clang"}.get(tool, tool)
     dirs = [os.environ.get("LLVM_BIN", ""), os.path.expandvars(r"%ProgramFiles%\LLVM\bin")]
     for d in dirs:
         if d and os.path.exists(d + "\\" + tool + ".exe"): return d + "\\" + tool + ".exe"
     p = shutil.which(tool) or next(iter(glob.glob(visual_studio() + r"\VC\Tools\Llvm\bin\%s.exe" % tool)), None)
     if not p: sys.exit(tool + ".exe was not found. Install LLVM, or set LLVM_BIN to its bin folder.")
     return p
+
+
+def to(obj):
+    """The option that names the output file."""
+    return ["-o", obj] if MINGW else ["/Fo" + obj]
 
 
 if __name__ == "__main__":

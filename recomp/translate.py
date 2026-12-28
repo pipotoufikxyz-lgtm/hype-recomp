@@ -89,9 +89,11 @@ for i in range(0,len(F),K): put("gen_%03d.c"%(i//K),'#include "rt.h"\n'+"\n".joi
 put("gen_hooks.c",'#include "rt.h"\ntypedef struct{u32 a;FN orig;FN*now;}HOOK;\n'+"".join("FN h_%x;void f_%x(CPU*c){if(h_%x)h_%x(c);else o_%x(c);}\n"%(a,a,a,a,a) for a in HOOKS)+"const HOOK hooks[]={"+",".join("{0x%xu,o_%x,&h_%x}"%(a,a,a) for a in HOOKS)+"};const int n_hooks=%d;\n"%len(HOOKS))
 env=paths.msvc()
 cc=[paths.llvm("clang-cl")]+paths.CFLAGS
-def comp(f): r=subprocess.run(cc+[f,"/Fo"+f[:-2]+".obj"],env=env,cwd=d,capture_output=True,text=True); return f,r.returncode,r.stdout+r.stderr
+def comp(f): r=subprocess.run(cc+[f]+paths.to(f[:-2]+".obj"),env=env,cwd=d,capture_output=True,text=True); return f,r.returncode,r.stdout+r.stderr
 print("generated %d C files, %.1f MB"%(len(src),sum(map(os.path.getsize,src))/1e6),flush=True); t=time.time()
-with cf.ThreadPoolExecutor(os.cpu_count() or 4) as p: res=list(p.map(comp,src))
+res=[]
+with cf.ThreadPoolExecutor(os.cpu_count() or 4) as p:
+    for j in cf.as_completed([p.submit(comp,f) for f in src]): res.append(j.result()); print("compiled %d of %d"%(len(res),len(src)),flush=True)
 err=[x for x in res if x[1]]; print("compiled in %.0f s, failed files %d, object code %.1f MB"%(time.time()-t,len(err),sum(map(os.path.getsize,glob.glob(d+r"\gen_*.obj")))/1e6))
 E=collections.Counter(re.sub(r"'[^']*'","'..'",l.split("error: ",1)[1]) for x in err for l in x[2].splitlines() if "error: " in l); print(E.most_common(8))
 for x in err[:2]: print(os.path.basename(x[0]),"\n".join(l[:300] for l in x[2].splitlines()[:6]))

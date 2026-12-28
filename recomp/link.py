@@ -66,10 +66,15 @@ def step(c):
 
 t = time.time()
 step([paths.llvm("clang"), "--target=i686-pc-windows-msvc", "-c", "guest.s", "-o", "guest.obj"])
-step([paths.llvm("clang-cl")] + paths.CFLAGS + [paths.HERE + r"\runtime\runtime.c", "/Foruntime.obj"])
-step([paths.llvm("clang-cl")] + paths.CFLAGS + ["tables.c"])
+step([paths.llvm("clang-cl")] + paths.CFLAGS + [paths.HERE + r"\runtime\runtime.c"] + paths.to("runtime.obj"))
+step([paths.llvm("clang-cl")] + paths.CFLAGS + ["tables.c"] + paths.to("tables.obj"))
 objs = ["guest.obj", "runtime.obj", "tables.obj"] + sorted(os.path.basename(x) for x in glob.glob(d + r"\gen_*.obj"))
-step([paths.llvm("lld-link"), "/nologo", "/out:" + out, "/map:" + d + "\\" + os.path.basename(out)[:-4] + ".map", "/base:0x400000", "/fixed", "/subsystem:windows",
+if paths.MINGW:
+    # guest.obj has to come first: the original program's addresses start right behind the headers
+    step([paths.llvm("clang"), "--target=i686-w64-mingw32", "-nostartfiles", "-static", "-mwindows", "-o", out, objs[0], paths.MINGW + r"\i686-w64-mingw32\lib\crt2.o"] + objs[1:]
+         + [y for x in ("--image-base=0x400000", "--disable-dynamicbase", "--disable-nxcompat", "--stack=0x800000", "-Xlink=/section:.text,ERW", "-Xlink=/fixed", "-Map=" + os.path.basename(out)[:-4] + ".map") for y in ("-Xlinker", x)]
+         + ["-lole32", "-luuid", "-lwinmm", "-luser32", "-lgdi32", "-ladvapi32"])
+else: step([paths.llvm("lld-link"), "/nologo", "/out:" + out, "/map:" + d + "\\" + os.path.basename(out)[:-4] + ".map", "/base:0x400000", "/fixed", "/subsystem:windows",
       "/section:.text,ERW", "/safeseh:no", "/nxcompat:no", "/dynamicbase:no", "/stack:0x800000", "/opt:noref", "/opt:noicf"] + objs)
 print("linked in %.0f s: %s, %.1f MB" % (time.time() - t, out, os.path.getsize(out) / 1e6))
 
